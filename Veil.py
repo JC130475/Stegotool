@@ -3,25 +3,22 @@ from PIL import Image
 import hashlib
 import io
 import os
-import random
 import pyfiglet
 import math
+import numpy as np
 
 
-pixelList = []
+pixel_List = []
 message = ""
 allBin = ""
-messageBin = []
-a = 0
-n = 0
 decodedHeaderInt = ""
 decodeBodyBin = ""
-bodyBinary = ""
 
 def to_8bit(char_int):
     return format(char_int, '08b')
 
 def start():
+    global img, width, height, pixel_List
     print("_________________________________________________________________________")
     
     veilHeader = pyfiglet.figlet_format("VEIL")
@@ -34,137 +31,99 @@ def start():
         mode = input("Choose mode: ")
         if mode == "Hide" or mode == "hide":
             print("Hide mode selected...")
-            getImg()
-            getPixelList()
-            shufflePixelList()
-            getMessage()
-            embed_message()  
-            saveImg()
+            img = get_Image()
+            width, height = image_Details(img)
+            print("Choose a seed phrase")
+            seed = input("Seed Phrase: ")
+            pixel_List = get_pixel_order(width, height, seed)
+            message_binary = getMessage()
+            altered_Img = embed_message(img, message_binary, pixel_List)  
+            if altered_Img is not None:
+                saveImg(altered_Img)
             break
         elif mode == "Seek" or mode == "seek":
             print("Seek mode selected...")
-            getImg()
-            getPixelList()
-            shufflePixelList()
+            img = get_Image()
+            width, height = image_Details(img)
+            print("Choose a seed phrase")
+            seed = input("Seed Phrase: ")
+            pixel_List = get_pixel_order(width, height, seed)
             extract_message() 
+            break
             
         else:
             print("Enter valid mode")
 
-def imgDetails():
-    global img
+def image_Details(img): #returns touple of width, height
     print(f"Format: {img.format}")
     print(f"Mode: {img.mode}")
     print(f"Size: {img.size} (width, height)")
     print(f"Info: {img.info}")
-    global width
-    global height
     width = img.width
     height = img.height
+    return(width, height)
 
-def convertImg():
-    global img
+def convert_Image(img):
     print("Converting image to necessary specifications...")
-    img = img.convert("RGB")
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    img = Image.open(buffer)
+    #convert image to RGB and assign copy to
+    new_image = img.convert("RGB")
+    return new_image
 
-def getImg():
-    print("Select an image...")
-    print("Ensure your image is in the photos file of Veil")
-    imageName = input("Image Name: ")
-    #Works with any file organization as long as photos is next to veil.py
-    baseDir = os.path.dirname(__file__)
-    absPath = os.path.abspath(os.path.join(baseDir,"photos", imageName))
-    #Image.open("filepath")
-    global img
-    img = Image.open(absPath)
-    convertImg()
-    imgDetails()
-    
+def get_Image():
+    image_name = input("Image path: ")
+    img = Image.open(image_name)
+    return convert_Image(img)
 
-def shufflePixelList():
-    print("Choose a seed phrase")
-    seedPhrase = input("Seed Phrase: ")
-    global seedPhraseBytes
-    seedPhraseBytes = seedPhrase.encode("utf-8")
 
-    #hash function
-    global hash
-    hash_obj = hashlib.sha256(seedPhraseBytes)
-    hash = hash_obj.digest()
-    seed = int.from_bytes(hash, "big")
-    global rng
-    rng = random.Random(seed)
-    rng.shuffle(pixelList)
-
-def getPixelList():
-    x = 0
-    y = 0
-    
-    while x < height:
-        while y < height:
-            pixelList.append((x,y))
-            y += 1
-        y = 0
-        x += 1
+def get_pixel_order(width, height, seed):
+    seed_value = int.from_bytes(
+        hashlib.sha256(seed.encode("utf-8")).digest(),
+        "big",
+    )
+    coordinates = np.indices((width, height)).reshape(2, -1).T
+    shuffled = np.random.default_rng(seed_value).permutation(coordinates)
+    return [tuple(map(int, coordinate)) for coordinate in shuffled]
 
 def getMessage():
-    global allBin
-    allBin = ""
+    binary_message = ""
     message = input("Write message to obfuscate: ")
 
     for char in message:
         # Get number id (integer) of character 
-        
         char_int = ord(char)
-        binary=to_8bit(char_int)
+        binary = to_8bit(char_int)
+        binary_message += binary
 
-        allBin += binary
+    print(f"Binary Stream: {binary_message}")
+    binary_message = list(binary_message)
+    return [int(c) for c in binary_message]
 
-    print(f"Binary Stream: {allBin}")
-    #add binary to the list
-    global messageBin
-    messageBin = []
-
-    for bit in allBin:
-        messageBin.append(int(bit))
-def embed_message():
-    global img
-    global messageBin
-    global pixelList
+def embed_message(img, message_binary, pixel_List):
 
     print("Embedding data...")
 
 
-    msg_len = len(messageBin)
+    message_length = len(message_binary)
 
-    header_string = format(msg_len, '032b')
-    
-    # Convert header string to a list of integers [0, 0, 1, 0...]
-    full_payload = []
-    for bit in header_string:
-        full_payload.append(int(bit))
-    
+    header_string = list(format(message_length, '032b')) #header of 32 bits
+    header_binary = [int(c) for c in header_string] # Convert header string to a list of binary [0, 0, 1, 0...]
 
-    full_payload.extend(messageBin)
+    full_payload = header_binary + message_binary
 
-    # STEP C: Write it all to the pixels in one loop
     data_idx = 0
     pixel_idx = 0
     total_bits_to_write = len(full_payload)
     
-    # Safety Check: Do we have enough pixels?
-    # We need 3 bits (R, G, B) per pixel.
-    max_capacity = len(pixelList) * 3
+    # Check that we have enough pixels
+    max_capacity = len(pixel_List) * 3
     if total_bits_to_write > max_capacity:
         print(f"ERROR: Image is too small. Needed {total_bits_to_write} bits, have {max_capacity}.")
         return
 
+
     while data_idx < total_bits_to_write:
         # Get the coordinate from your shuffled list
-        x, y = pixelList[pixel_idx]
+        x, y = pixel_List[pixel_idx]
         
         # Get current pixel colors
         r, g, b = img.getpixel((x, y))
@@ -192,23 +151,24 @@ def embed_message():
         pixel_idx += 1
 
     print("Success: Message embedded.")
+    return img
 
 def extract_message():
     global img
-    global pixelList
+    global pixel_List
     
     print("Extracting data...")
     
     extracted_bits = ""
     pixel_idx = 0
-    max_pixels = len(pixelList)
+    max_pixels = len(pixel_List)
     
     while len(extracted_bits) < 32:
         if pixel_idx >= max_pixels:
             print("Error: End of image reached. Wrong seed or no message.")
             return
 
-        x, y = pixelList[pixel_idx]
+        x, y = pixel_List[pixel_idx]
         r, g, b = img.getpixel((x, y))
         
         # Extract the LSB (Least Significant Bit) from each color
@@ -235,7 +195,7 @@ def extract_message():
         if pixel_idx >= max_pixels:
             break # Stop if we run out of pixels
             
-        x, y = pixelList[pixel_idx]
+        x, y = pixel_List[pixel_idx]
         r, g, b = img.getpixel((x, y))
         
         extracted_bits += str(r & 1)
@@ -262,67 +222,9 @@ def extract_message():
     print(f"SECRET MESSAGE: {decoded_message}")
     print("------------------------------------------------\n")
 
-def saveImg():
+def saveImg(img):
     print("Don't include filetype (ex. '.png' '.jpg')")
     newName = input("Name new image: ")
     img.save(f'{newName}.png')
 
-def getHeader():
-    global n
-    global a
-    global decodedHeaderInt
-    while n < 8:
-        r, g, b = img.getpixel(pixelList[n])
-        #get the lsb of each channel
-        r = r & 1
-        r = bin(r)[2:]
-        a +=1
-        g = g & 1
-        g = bin(g)[2:]
-        a +=1
-        b = b & 1
-        b = bin(b)[2:]
-        a +=1
-
-        #set the changes to the pixel
-        decodedHeaderInt += r + g + b
-
-        n+=1
-    #turn binary into an integer.
-    decodedHeaderInt = int(decodedHeaderInt, 2)
-    print(decodedHeaderInt)
-    print("GetHeader done...")
-
-def getBody():
-    print("Beginning getBody function...")
-    global n
-    global a
-    global decodedHeaderInt
-    global decodeBodyBin
-    #maybe error?
-    while n < ((math.floor(decodedHeaderInt)//3)+3):
-        r, g, b = img.getpixel(pixelList[n])
-        #get the lsb of each channel
-        r = r & 1
-        r = bin(r)[2:]
-        a +=1
-        g = g & 1
-        g = bin(g)[2:]
-        a += 1
-        b = b & 1
-        b = bin(b)[2:]
-        a +=1
-        
-        #compile binary into list
-        decodeBodyBin += r + g + b
-        
-        n+=1
-
-    print("This is an error marker")
-    print(repr(decodeBodyBin))
-    output = int(decodeBodyBin, 2)
-    output = output.to_bytes(len(decodeBodyBin)//8, 'big')
-    output = output.decode('ascii')
-    print("Decoded:")
-    print(output)
 start()
