@@ -40,7 +40,6 @@ def start():
             altered_Img = embed_message(img, message_binary, pixel_List)  
             if altered_Img is not None:
                 saveImg(altered_Img)
-            break
         elif mode == "Seek" or mode == "seek":
             print("Seek mode selected...")
             img = get_Image()
@@ -48,9 +47,7 @@ def start():
             print("Choose a seed phrase")
             seed = input("Seed Phrase: ")
             pixel_List = get_pixel_order(width, height, seed)
-            extract_message() 
-            break
-            
+            extract_message(img, pixel_List) 
         else:
             print("Enter valid mode")
 
@@ -153,10 +150,8 @@ def embed_message(img, message_binary, pixel_List):
     print("Success: Message embedded.")
     return img
 
-def extract_message():
-    global img
-    global pixel_List
-    
+def extract_message(img, pixel_List):
+  
     print("Extracting data...")
     
     extracted_bits = ""
@@ -182,13 +177,13 @@ def extract_message():
     # We only want the first 32 for the header.
     header_binary = extracted_bits[:32]
     
-    # Convert that binary string to an integer (The Length)
-    msg_length = int(header_binary, 2)
-    print(f"Header Detected: Message is {msg_length} bits long.")
+    # Convert binary string to an integer
+    message_length = int(header_binary, 2)
+    print(f"Header Detected: Message is {message_length} bits long.")
     
 
     # Calculate exactly how many total bits we need (Header + Body)
-    total_bits_needed = 32 + msg_length
+    total_bits_needed = 32 + message_length
     
     # Continue the loop from where pixel_idx left off
     while len(extracted_bits) < total_bits_needed:
@@ -205,15 +200,15 @@ def extract_message():
         pixel_idx += 1
 
     # Slice off the header (first 32) and take only the message length
-    message_payload = extracted_bits[32 : 32 + msg_length]
+    message_payload = extracted_bits[32 : total_bits_needed]
     
     decoded_message = ""
     
-    # Loop through the string in chunks of 8 (Byte by Byte)
+    # Loop through the string by byte
     for i in range(0, len(message_payload), 8):
         byte_chunk = message_payload[i : i+8]
         
-        # Only convert if we have a full 8 bits (avoids errors at the end)
+        # Only convert if we have a full 8 bits 
         if len(byte_chunk) == 8:
             char_code = int(byte_chunk, 2) # Turn "01000001" -> 65
             decoded_message += chr(char_code) # Turn 65 -> "A"
